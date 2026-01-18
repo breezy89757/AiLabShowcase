@@ -1,0 +1,174 @@
+.dashboard {
+    padding: 1.5rem;
+    max-width: 1100px;
+    margin: 0 auto;
+}
+
+.dashboard-header {
+    margin-bottom: 1.5rem;
+}
+
+.dashboard-header h1 {
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: #fff;
+    margin-bottom: 0.3rem;
+}
+
+.subtitle {
+    color: rgba(230, 236, 255, 0.7);
+    font-size: 0.9rem;
+    margin: 0;
+}
+
+/* Stats Grid */
+.stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 1rem;
+    margin-bottom: 2rem;
+}
+
+.stat-card {
+    background: rgba(15, 20, 35, 0.9);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 12px;
+    padding: 1.25rem;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    border-left: 3px solid #4f8cff;
+    transition: transform 0.2s ease;
+}
+
+.stat-card:hover {
+    transform: translateY(-2px);
+}
+
+.stat-icon {
+    font-size: 1.75rem;
+}
+
+.stat-info {
+    display: flex;
+    flex-direction: column;
+}
+
+.stat-label {
+    font-size: 0.75rem;
+    color: rgba(230, 236, 255, 0.6);
+}
+
+.stat-value {
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: #fff;
+}
+
+.stat-sub {
+    font-size: 0.7rem;
+    color: rgba(230, 236, 255, 0.5);
+}
+
+/* Modules Section */
+.modules-section {
+    margin-bottom: 2rem;
+}
+
+.modules-section h2 {
+    font-size: 1.1rem;
+    margin-bottom: 1rem;
+    color: #fff;
+}
+
+.module-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 1rem;
+}
+
+.module-card {
+    background: rgba(15, 20, 35, 0.9);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 12px;
+    padding: 1.25rem;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    text-decoration: none;
+    color: inherit;
+    transition: all 0.2s ease;
+}
+
+.module-card:hover {
+    background: rgba(25, 35, 60, 0.9);
+    border-color: rgba(79, 140, 255, 0.3);
+    transform: translateY(-2px);
+}
+
+.module-icon {
+    font-size: 1.75rem;
+    flex-shrink: 0;
+}
+
+.module-content {
+    flex: 1;
+}
+
+.module-content h3 {
+    font-size: 1rem;
+    font-weight: 600;
+    margin: 0 0 0.2rem 0;
+    color: #fff;
+}
+
+.module-content p {
+    font-size: 0.8rem;
+    color: rgba(230, 236, 255, 0.7);
+    margin: 0;
+    line-height: 1.4;
+}
+
+.module-arrow {
+    font-size: 1.25rem;
+    color: rgba(79, 140, 255, 0.5);
+    transition: transform 0.2s ease;
+}
+
+.module-card:hover .module-arrow {
+    transform: translateX(4px);
+    color: #4f8cff;
+}
+
+/* Tech Section */
+.tech-section h2 {
+    font-size: 1.1rem;
+    margin-bottom: 0.75rem;
+    color: #fff;
+}
+
+.tech-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.tech-tag {
+    background: rgba(79, 140, 255, 0.12);
+    border: 1px solid rgba(79, 140, 255, 0.25);
+    color: #93c5fd;
+    padding: 0.4rem 0.75rem;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 500;
+}
+
+@media (max-width: 768px) {
+    .dashboard {
+        padding: 1rem;
+    }
+
+    .module-grid {
+        grid-template-columns: 1fr;
+    }
+}

@@ -1,0 +1,76 @@
+@page "/"
+@using Microsoft.Extensions.Options
+@inject IOptions<AiLabShowcase.Services.AgentFrameworkSettings> AgentSettings
+@inject IOptions<AiLabShowcase.Services.SearchSettings> SearchSettings
+@rendermode InteractiveServer
+
+<PageTitle>AI Lab Showcase</PageTitle>
+
+<div class="dashboard">
+    <header class="dashboard-header">
+        <h1>AI Lab Showcase</h1>
+        <p class="subtitle">展示 AI 整合能力的通用工具包</p>
+    </header>
+
+    <section class="stats-grid">
+        <div class="stat-card">
+            <span class="stat-icon">🤖</span>
+            <div class="stat-info">
+                <span class="stat-label">LLM Provider</span>
+                <span class="stat-value">Azure OpenAI</span>
+                <span class="stat-sub">@(AgentSettings?.Value?.DeploymentName ?? "未設定")</span>
+            </div>
+        </div>
+
+        <div class="stat-card">
+            <span class="stat-icon">🔎</span>
+            <div class="stat-info">
+                <span class="stat-label">Search Provider</span>
+                <span class="stat-value">@(SearchSettings?.Value?.Provider ?? "Mock")</span>
+                <span class="stat-sub">Google Custom Search</span>
+            </div>
+        </div>
+
+        <div class="stat-card">
+            <span class="stat-icon">📦</span>
+            <div class="stat-info">
+                <span class="stat-label">Modules</span>
+                <span class="stat-value">3</span>
+                <span class="stat-sub">Chat / Research</span>
+            </div>
+        </div>
+    </section>
+
+    <section class="modules-section">
+        <h2>功能模組</h2>
+        <div class="module-grid">
+            <a href="/chat" class="module-card">
+                <span class="module-icon">💬</span>
+                <div class="module-content">
+                    <h3>Chat</h3>
+                    <p>通用 LLM 對話，支援多輪對話</p>
+                </div>
+                <span class="module-arrow">→</span>
+            </a>
+
+            <a href="/research" class="module-card">
+                <span class="module-icon">🔬</span>
+                <div class="module-content">
+                    <h3>Research</h3>
+                    <p>快速/深度研究模式，自動搜尋與報告生成</p>
+                </div>
+                <span class="module-arrow">→</span>
+            </a>
+        </div>
+    </section>
+
+    <section class="tech-section">
+        <h2>Tech Stack</h2>
+        <div class="tech-tags">
+            <span class="tech-tag">.NET 10</span>
+            <span class="tech-tag">Blazor</span>
+            <span class="tech-tag">Azure OpenAI</span>
+            <span class="tech-tag">Google Search</span>
+        </div>
+    </section>
+</div>

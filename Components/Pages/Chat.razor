@@ -1,0 +1,160 @@
+@page "/chat"
+@using AiLabShowcase.Services
+@inject AgenticChatService AgentService
+@inject MarkdownService Markdown
+@rendermode InteractiveServer
+
+<PageTitle>Agent Chat - AI Lab Showcase</PageTitle>
+
+<div class="chat-page">
+    <header class="page-header">
+        <h1>🤖 Agentic Chat</h1>
+        <p class="subtitle">AI 自主決定使用什麼工具來回答你的問題</p>
+    </header>
+
+    <div class="chat-container">
+        <div class="messages-area">
+            @if (_steps.Count == 0 && !_isProcessing)
+            {
+                <div class="welcome">
+                    <div class="welcome-icon">🧠</div>
+                    <h2>Agentic AI Assistant</h2>
+                    <p>我可以自主使用工具來幫助你：</p>
+                    <div class="tools-list">
+                        <span class="tool-badge">🔍 網路搜尋</span>
+                        <span class="tool-badge">📚 知識庫查詢</span>
+                        <span class="tool-badge">🔢 數學計算</span>
+                        <span class="tool-badge">📅 日期時間</span>
+                    </div>
+                </div>
+            }
+            else
+            {
+                @if (!string.IsNullOrEmpty(_currentQuery))
+                {
+                    <div class="message user">
+                        <div class="message-avatar">👤</div>
+                        <div class="message-content">@_currentQuery</div>
+                    </div>
+                }
+
+                @foreach (var step in _steps)
+                {
+                    <div class="step @step.Type">
+                        @if (step.Type == "tool_call")
+                        {
+                            <div class="step-icon">🔧</div>
+                            <div class="step-content">
+                                <div class="step-title">工具呼叫</div>
+                                @if (step.ToolCalls != null)
+                                {
+                                    @foreach (var tc in step.ToolCalls)
+                                    {
+                                        <div class="tool-call-item">
+                                            <span class="tool-name">@tc.Name</span>
+                                            <code class="tool-args">@tc.Arguments</code>
+                                        </div>
+                                    }
+                                }
+                            </div>
+                        }
+                        else if (step.Type == "tool_result")
+                        {
+                            <div class="step-icon">📋</div>
+                            <div class="step-content">
+                                <div class="step-title">工具結果</div>
+                                <pre class="tool-result-text">@step.Content</pre>
+                            </div>
+                        }
+                        else if (step.Type == "response")
+                        {
+                            <div class="message assistant">
+                                <div class="message-avatar">🤖</div>
+                                <div class="message-content markdown">
+                                    @((MarkupString)Markdown.ToHtml(step.Content))
+                                </div>
+                            </div>
+                        }
+                        else if (step.Type == "error")
+                        {
+                            <div class="error-message">@step.Content</div>
+                        }
+                    </div>
+                }
+
+                @if (_isProcessing)
+                {
+                    <div class="step thinking">
+                        <div class="step-icon">💭</div>
+                        <div class="step-content">
+                            <div class="thinking-dots">
+                                <span></span><span></span><span></span>
+                            </div>
+                        </div>
+                    </div>
+                }
+            }
+        </div>
+
+        <div class="input-area">
+            <input type="text" 
+                   @bind="_userInput" 
+                   @bind:event="oninput"
+                   @onkeydown="HandleKeyDown"
+                   placeholder="問我任何問題，例如：今天台股大盤表現如何？"
+                   disabled="@_isProcessing" />
+            <button @onclick="SendMessage" disabled="@(_isProcessing || string.IsNullOrWhiteSpace(_userInput))">
+                @(_isProcessing ? "處理中..." : "送出")
+            </button>
+        </div>
+    </div>
+</div>
+
+@code {
+    private string _userInput = "";
+    private string _currentQuery = "";
+    private bool _isProcessing = false;
+    private List<AgentStep> _steps = new();
+
+    private async Task HandleKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !_isProcessing && !string.IsNullOrWhiteSpace(_userInput))
+        {
+            await SendMessage();
+        }
+    }
+
+    private async Task SendMessage()
+    {
+        if (string.IsNullOrWhiteSpace(_userInput) || _isProcessing) return;
+
+        _currentQuery = _userInput;
+        _userInput = "";
+        _isProcessing = true;
+        _steps.Clear();
+        StateHasChanged();
+
+        try
+        {
+            await foreach (var step in AgentService.ProcessAsync(_currentQuery))
+            {
+                _steps.Add(step);
+                StateHasChanged();
+                await Task.Delay(50); // Small delay for visual effect
+            }
+        }
+        catch (Exception ex)
+        {
+            _steps.Add(new AgentStep 
+            { 
+                Type = "error", 
+                Content = $"Error: {ex.Message}" 
+            });
+        }
+        finally
+        {
+            _isProcessing = false;
+            StateHasChanged();
+        }
+    }
+}

@@ -1,0 +1,41 @@
+@inherits LayoutComponentBase
+
+<div class="app-layout">
+    <aside class="sidebar">
+        <a class="brand" href="">
+            <div class="brand-logo">
+                <span>🧪</span>
+            </div>
+            <span class="brand-name">AI Lab</span>
+        </a>
+        
+        <nav class="nav-menu">
+            <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
+                <span class="icon">📊</span>
+                <span class="label">Dashboard</span>
+            </NavLink>
+            <NavLink class="nav-link" href="chat">
+                <span class="icon">💬</span>
+                <span class="label">Chat</span>
+            </NavLink>
+            <NavLink class="nav-link" href="research">
+                <span class="icon">🔬</span>
+                <span class="label">Research</span>
+            </NavLink>
+            <NavLink class="nav-link" href="prompt-lab">
+                <span class="icon">🧪</span>
+                <span class="label">Prompt Lab</span>
+            </NavLink>
+        </nav>
+    </aside>
+    
+    <main class="main">
+        @Body
+    </main>
+</div>
+
+<div id="blazor-error-ui" data-nosnippet>
+    An unhandled error has occurred.
+    <a href="." class="reload">Reload</a>
+    <span class="dismiss">🗙</span>
+</div>

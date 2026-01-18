@@ -1,0 +1,665 @@
+@page "/prompt-lab"
+@using AiLabShowcase.Models
+@using AiLabShowcase.Services
+@inject PromptLabService LabService
+@inject MarkdownService Markdown
+@rendermode InteractiveServer
+
+<PageTitle>Prompt 實驗室 - AI Lab</PageTitle>
+
+<div class="lab-page">
+    <header class="page-header">
+        <h1>🧪 Prompt 實驗室</h1>
+        <p>A/B 測試不同 Prompt 技巧的效果，驗證 Prompt Repetition 等技術</p>
+    </header>
+
+    <div class="lab-grid">
+        <!-- Left: Configuration -->
+        <div>
+            <!-- Mode Switcher -->
+            <div class="mode-switcher" style="margin-bottom: 1rem; display: flex; gap: 0.5rem;">
+                <button class="btn @(_mode == LabMode.ABTesting ? "btn-primary" : "btn-outline-secondary")" 
+                        style="flex: 1;"
+                        @onclick="() => _mode = LabMode.ABTesting">
+                    🆚 A/B 測試
+                </button>
+                <button class="btn @(_mode == LabMode.SmartOptimization ? "btn-primary" : "btn-outline-secondary")" 
+                        style="flex: 1;"
+                        @onclick="() => _mode = LabMode.SmartOptimization">
+                    🚀 智慧優化
+                </button>
+            </div>
+
+            <div class="lab-card">
+                <div class="card-header">
+                    <h2>📝 實驗配置</h2>
+                    @if (_mode == LabMode.ABTesting)
+                    {
+                        <div style="position: relative;">
+                            <button class="preset-btn" @onclick="TogglePresetMenu">
+                                📚 載入範例
+                            </button>
+                            @if (_showPresetMenu)
+                            {
+                                <div class="preset-menu">
+                                    @foreach (var preset in _presets)
+                                    {
+                                        <div class="preset-item" @onclick="() => LoadPreset(preset)">
+                                            <div class="preset-name">@preset.Name</div>
+                                            <div class="preset-desc">@preset.Description</div>
+                                        </div>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+                <!-- Shared Config -->
+                <div class="card-body">
+                    <div class="form-group">
+                        <label class="form-label">🤖 測試模型</label>
+                        <select class="form-control" @bind="_selectedModel" @bind:after="OnModelChanged">
+                            @foreach (var model in LabService.AvailableModels)
+                            {
+                                <option value="@model">@model</option>
+                            }
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">測試問題</label>
+                        <textarea class="form-control" 
+                                  placeholder="輸入要測試的問題..."
+                                  @bind="_testCase.Question"></textarea>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">預期輸出 / 評判標準</label>
+                        <textarea class="form-control" 
+                                  placeholder="例如：Valid JSON、包含特定關鍵字、格式要求..."
+                                  @bind="_testCase.ExpectedOutput"></textarea>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">每輪執行次數</label>
+                        <div class="range-row">
+                            <input type="range" min="1" max="10" @bind="_testCase.ExecutionsPerVariant" />
+                            <span class="range-value">@_testCase.ExecutionsPerVariant</span>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">Temperature</label>
+                        <div class="range-row">
+                            <input type="range" min="0" max="2" step="0.1" @bind="_testCase.Temperature" />
+                            <span class="range-value">@_testCase.Temperature.ToString("0.0")</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            @if (_mode == LabMode.ABTesting)
+            {
+                <div class="lab-card" style="margin-top: 1rem;">
+                    <div class="card-header">
+                        <h2>🔀 Prompt 版本</h2>
+                        <span style="font-size: 0.8rem; color: rgba(255,255,255,0.5);">@_variants.Count 個版本</span>
+                    </div>
+                    <div class="card-body">
+                        <div class="variant-list">
+                            @foreach (var variant in _variants)
+                            {
+                                <div class="variant-item">
+                                    <div class="variant-header">
+                                        <input class="form-control" style="width: 120px; padding: 0.3rem 0.5rem;" 
+                                               @bind="variant.Name" placeholder="版本名稱" />
+                                        @if (variant.IsBaseline)
+                                        {
+                                            <span class="variant-badge">Baseline</span>
+                                        }
+                                        <button class="btn-repeat" title="產生 x2 重複版" @onclick="() => GenerateRepeat(variant)">x2</button>
+                                        <button class="btn-remove" @onclick="() => RemoveVariant(variant)">✕</button>
+                                    </div>
+                                    <textarea class="form-control" 
+                                              placeholder="System Prompt..."
+                                              @bind="variant.SystemPrompt"></textarea>
+                                </div>
+                            }
+                        </div>
+                        <button class="btn-add" style="margin-top: 0.75rem;" @onclick="AddVariant">
+                            + 新增版本
+                        </button>
+                    </div>
+                </div>
+
+                <button class="btn-run" style="margin-top: 1rem;" 
+                        @onclick="RunExperimentAsync"
+                        disabled="@(_isRunning || _variants.Count < 2)">
+                    @if (_isRunning)
+                    {
+                        <span class="spinner"></span>
+                        <span>實驗進行中...</span>
+                    }
+                    else
+                    {
+                        <span>🚀</span>
+                        <span>開始實驗</span>
+                    }
+                </button>
+            }
+            else // Smart Optimization Mode
+            {
+                <div class="lab-card" style="margin-top: 1rem;">
+                    <div class="card-header">
+                        <h2>🚀 智慧優化配置</h2>
+                    </div>
+                    <div class="card-body">
+                         <div class="form-group">
+                            <label class="form-label">初始 System Prompt</label>
+                            <textarea class="form-control" 
+                                      rows="4"
+                                      placeholder="輸入初始 Prompt..."
+                                      @bind="_initialOptimizationPrompt"></textarea>
+                        </div>
+                        
+                        <div class="form-group">
+                            <label class="form-label">最大優化輪數: <span class="range-value">@_smartConfig.MaxRounds</span></label>
+                            <input type="range" class="form-range" min="1" max="10" @bind="_smartConfig.MaxRounds" />
+                        </div>
+                        
+                        <div class="form-group">
+                            <label class="form-label">目標分數 (穩定+正確): <span class="range-value">@_smartConfig.TargetScore</span></label>
+                            <input type="range" class="form-range" min="50" max="100" @bind="_smartConfig.TargetScore" />
+                        </div>
+                        
+                        <div class="form-check" style="margin-top: 0.5rem;">
+                            <input class="form-check-input" type="checkbox" id="stopOnTarget" @bind="_smartConfig.StopOnTarget">
+                            <label class="form-check-label" for="stopOnTarget">
+                                達標即停
+                            </label>
+                        </div>
+                    </div>
+                </div>
+                
+                <button class="btn-run" style="margin-top: 1rem;" 
+                        @onclick="RunSmartOptimizationAsync"
+                        disabled="@_isRunning">
+                    @if (_isRunning)
+                    {
+                        <span class="spinner"></span>
+                        <span>智慧優化中...</span>
+                    }
+                    else
+                    {
+                        <span>🚀</span>
+                        <span>啟動自動優化</span>
+                    }
+                </button>
+            }
+        </div>
+
+        <!-- Right: Results -->
+        <div>
+            @if (_logs.Count > 0)
+            {
+                <div class="lab-card" style="margin-bottom: 1rem;">
+                    <div class="card-header">
+                        <h2>📋 執行日誌</h2>
+                    </div>
+                    <div class="card-body">
+                        <div class="progress-log">
+                            @foreach (var log in _logs)
+                            {
+                                <div class="log-line">@log</div>
+                            }
+                        </div>
+                    </div>
+                </div>
+            }
+
+            @if (_mode == LabMode.ABTesting && _result != null)
+            {
+                <div class="lab-card results-section">
+                    <div class="card-header">
+                        <h2>📊 實驗結果</h2>
+                        <span style="font-size: 0.8rem; color: rgba(255,255,255,0.5);">
+                            耗時 @(_result.TotalDurationMs)ms
+                        </span>
+                    </div>
+                    <div class="card-body">
+                        <div class="result-summary">
+                            @foreach (var vr in _result.VariantResults.OrderByDescending(v => v.AccuracyPercent))
+                            {
+                                var isWinner = vr.VariantId == _result.BestVariant?.VariantId;
+                                <div class="summary-card">
+                                    <div class="summary-value @GetAccuracyClass(vr.AccuracyPercent)">
+                                        @vr.AccuracyPercent%
+                                    </div>
+                                    <div class="summary-label">
+                                        @vr.VariantName
+                                        @if (isWinner)
+                                        {
+                                            <span class="winner-badge">🏆 BEST</span>
+                                        }
+                                    </div>
+                                </div>
+                            }
+                        </div>
+
+                        <table class="results-table">
+                            <thead>
+                                <tr>
+                                    <th>版本</th>
+                                    <th>準確率</th>
+                                    <th>平均延遲</th>
+                                    <th>執行結果</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var vr in _result.VariantResults)
+                                {
+                                    <tr>
+                                        <td>
+                                            <strong>@vr.VariantName</strong>
+                                            @if (vr.VariantId == _result.BestVariant?.VariantId)
+                                            {
+                                                <span class="winner-badge">🏆</span>
+                                            }
+                                        </td>
+                                        <td class="@GetAccuracyClass(vr.AccuracyPercent)">
+                                            @vr.CorrectCount / @vr.TotalExecutions (@vr.AccuracyPercent%)
+                                        </td>
+                                        <td>@vr.AvgLatencyMs ms</td>
+                                        <td>
+                                            <div class="execution-grid">
+                                                @foreach (var exec in vr.Executions)
+                                                {
+                                                    <div class="execution-dot @(exec.IsCorrect ? "dot-success" : "dot-fail")"
+                                                         title="@exec.EvaluationReason">
+                                                        @(exec.IsCorrect ? "✓" : "✗")
+                                                    </div>
+                                                }
+                                            </div>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+
+                        <!-- Response Viewer -->
+                        <div class="variant-responses">
+                            <h3 style="margin-bottom: 1rem; font-size: 1rem;">📄 執行詳情</h3>
+                            @foreach (var vr in _result.VariantResults)
+                            {
+                                <div class="variant-section">
+                                    <div class="variant-title">
+                                        <span>@vr.VariantName</span>
+                                        <span class="@GetAccuracyClass(vr.AccuracyPercent)" style="font-size: 0.85rem;">(@vr.AccuracyPercent%)</span>
+                                    </div>
+                                    @foreach (var exec in vr.Executions)
+                                    {
+                                        <div class="response-card">
+                                            <div class="response-header">
+                                                <span class="response-idx">#@exec.Index</span>
+                                                <span class="response-status @(exec.IsCorrect ? "success" : "fail")">
+                                                    @(exec.IsCorrect ? "✓ 正確" : "✗ 失敗") - @exec.EvaluationReason
+                                                </span>
+                                            </div>
+                                            <div class="response-content">@exec.Response</div>
+                                        </div>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    </div>
+                </div>
+            }
+            else if (_mode == LabMode.SmartOptimization && _optimizationResult != null)
+            {
+                 <div class="lab-card results-section">
+                    <div class="card-header">
+                        <h2>📈 優化結果</h2>
+                        <span style="font-size: 0.8rem; color: rgba(255,255,255,0.5);">
+                            共 @_optimizationResult.Rounds.Count 輪，耗時 @(_optimizationResult.TotalDurationMs)ms
+                        </span>
+                    </div>
+                    <div class="card-body">
+                        <!-- Score Trend -->
+                        <div class="result-summary">
+                            <div class="summary-card">
+                                <div class="summary-value">@_optimizationResult.FinalStabilityScore</div>
+                                <div class="summary-label">最終穩定性</div>
+                            </div>
+                            <div class="summary-card">
+                                <div class="summary-value">@_optimizationResult.FinalCorrectnessScore</div>
+                                <div class="summary-label">最終正確性</div>
+                            </div>
+                             <div class="summary-card">
+                                <div class="summary-value">@_optimizationResult.BestRound</div>
+                                <div class="summary-label">最佳輪次</div>
+                            </div>
+                            <div class="summary-card" style="border-left: 3px solid #ffc107;">
+                                <div class="summary-value" style="color: #ffc107;">$@_optimizationResult.Rounds.Sum(r => r.EstimatedCostUsd).ToString("F4")</div>
+                                <div class="summary-label">總成本 (USD)</div>
+                            </div>
+                        </div>
+
+                        <!-- Cost & ROI Analysis -->
+                        <div style="margin-bottom: 1.5rem; background: rgba(0,0,0,0.2); padding: 1rem; border-radius: 8px;">
+                            <h3 style="margin-bottom: 0.5rem; font-size: 1rem; color: #ffc107;">💰 ROI 成本效益分析</h3>
+                            @{
+                                var initialStability = _optimizationResult.Rounds.OrderBy(r => r.RoundNumber).First().StabilityScore;
+                                var finalStability = _optimizationResult.FinalStabilityScore;
+                                var avgCostPerRound = _optimizationResult.Rounds.Average(r => r.EstimatedCostUsd);
+                                
+                                // Calculate Effective Cost (Cost per Success)
+                                var initialEffectiveCost = CostCalculatorService.CalculateEffectiveCost(avgCostPerRound, initialStability / 100.0);
+                                var finalEffectiveCost = CostCalculatorService.CalculateEffectiveCost(avgCostPerRound, finalStability / 100.0);
+                                var savings = initialEffectiveCost - finalEffectiveCost;
+                            }
+                            <div style="display: flex; gap: 1rem; flex-wrap: wrap;">
+                                <div style="flex: 1;">
+                                    <div style="font-size: 0.8rem; color: #888;">原始單次有效成本 (穩定度 @initialStability%)</div>
+                                    <div style="font-size: 1.2rem; color: #aaa;">$@initialEffectiveCost.ToString("F4")</div>
+                                </div>
+                                <div style="flex: 1;">
+                                    <div style="font-size: 0.8rem; color: #888;">優化後單次有效成本 (穩定度 @finalStability%)</div>
+                                    <div style="font-size: 1.2rem; color: #4CAF50;">$@finalEffectiveCost.ToString("F4")</div>
+                                </div>
+                                <div style="flex: 1;">
+                                    <div style="font-size: 0.8rem; color: #888;">預估每萬次呼叫節省</div>
+                                    <div style="font-size: 1.2rem; color: #ffc107;">$@((savings * 10000).ToString("F2"))</div>
+                                </div>
+                            </div>
+                            <div style="font-size: 0.8rem; color: #666; margin-top: 0.5rem;">
+                                * 有效成本 = 單次執行成本 / 穩定性 (成功率)。穩定性越高，重試成本越低。
+                            </div>
+                        </div>
+
+                         <div class="variant-responses">
+                            <h3 style="margin-bottom: 1rem; font-size: 1rem;">🔄 優化歷程</h3>
+                            @foreach (var round in _optimizationResult.Rounds.OrderByDescending(r => r.RoundNumber))
+                            {
+                                <div class="variant-section">
+                                    <div class="variant-title">
+                                        <span>Round @round.RoundNumber</span>
+                                        <span style="font-size: 0.85rem;">
+                                            穩定: @round.StabilityScore | 正確: @round.CorrectnessScore
+                                        </span>
+                                    </div>
+                                    
+                                    <div style="background: rgba(0,0,0,0.2); padding: 0.75rem; border-radius: 4px; border-left: 3px solid var(--accent-color); margin-bottom: 0.5rem;">
+                                        <div style="font-size: 0.8rem; color: var(--accent-color); margin-bottom: 0.25rem;">🔧 優化策略</div>
+                                        <div>@round.OptimizationStrategy</div>
+                                    </div>
+                                    
+                                    <div style="margin-bottom: 0.5rem; font-size: 0.9rem;">
+                                        <strong>System Prompt:</strong>
+                                        <div style="white-space: pre-wrap; font-family: monospace; background: rgba(255,255,255,0.05); padding: 0.5rem;">@round.SystemPrompt</div>
+                                    </div>
+
+                                    @if (!string.IsNullOrEmpty(round.EvaluationReport))
+                                    {
+                                         <div style="font-size: 0.9rem; color: #ccc; margin-bottom: 0.75rem;">
+                                            <strong>AI 評估:</strong> @round.EvaluationReport
+                                        </div>
+                                    }
+
+                                    <!-- Actual Responses -->
+                                    <div style="margin-top: 0.5rem; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 0.5rem;">
+                                        <div style="font-size: 0.8rem; margin-bottom: 0.5rem;">📄 本輪執行結果 (@round.Responses.Count 次)</div>
+                                        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 0.5rem;">
+                                            @foreach (var resp in round.Responses)
+                                            {
+                                                <div style="background: rgba(0,0,0,0.3); padding: 0.5rem; border-radius: 4px; font-size: 0.85rem;">
+                                                    <div style="color: rgba(255,255,255,0.5); font-size: 0.75rem; margin-bottom: 0.25rem;">
+                                                        #@resp.ExecutionIndex (@(resp.ExecutionTimeMs)ms)
+                                                    </div>
+                                                    <div style="white-space: pre-wrap; font-family: monospace; max-height: 150px; overflow-y: auto;">@resp.Content</div>
+                                                    @if (!string.IsNullOrEmpty(resp.ErrorMessage))
+                                                    {
+                                                        <div style="color: #ff6b6b;">❌ @resp.ErrorMessage</div>
+                                                    }
+                                                </div>
+                                            }
+                                        </div>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                 </div>
+            }
+            else if (!_isRunning)
+            {
+                <div class="lab-card">
+                    <div class="empty-state">
+                        <div class="empty-icon">🔬</div>
+                        <h3>設定實驗參數</h3>
+                        <p>選擇 A/B 測試或智慧優化模式開始</p>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    private enum LabMode { ABTesting, SmartOptimization }
+    private LabMode _mode = LabMode.ABTesting;
+
+    // Smart Optimization State
+    private string _initialOptimizationPrompt = "";
+    private SmartOptimizationConfig _smartConfig = new();
+    private OptimizationResult? _optimizationResult;
+
+    private LabTestCase _testCase = new()
+    {
+        Question = "列出 3 個熱門程式語言",
+        ExpectedOutput = "Valid JSON array",
+        ExecutionsPerVariant = 5,
+        Temperature = 0.7f
+    };
+
+    private List<PromptVariant> _variants = new()
+    {
+        new PromptVariant 
+        { 
+            Name = "Baseline", 
+            SystemPrompt = "Output JSON.", 
+            IsBaseline = true 
+        },
+        new PromptVariant 
+        { 
+            Name = "Repeat x1", 
+            SystemPrompt = "Output JSON. JSON only. No explanation." 
+        },
+        new PromptVariant 
+        { 
+            Name = "Repeat x3", 
+            SystemPrompt = "Output JSON. JSON only. No explanation. Remember: pure JSON array. No text before or after." 
+        }
+    };
+
+    private List<string> _logs = new();
+    private LabExperimentResult? _result;
+    private bool _isRunning;
+    private string _selectedModel = "";
+
+    protected override void OnInitialized()
+    {
+        if (LabService.AvailableModels.Count > 0)
+            _selectedModel = LabService.CurrentModel;
+    }
+
+    private async Task RunSmartOptimizationAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_initialOptimizationPrompt))
+        {
+            _logs.Add("❌ 請輸入初始 System Prompt");
+            return;
+        }
+
+        _isRunning = true;
+        _logs.Clear();
+        _optimizationResult = null;
+        StateHasChanged();
+
+        var progress = new Progress<string>(log =>
+        {
+            _logs.Add($"[{DateTime.Now:HH:mm:ss}] {log}");
+            InvokeAsync(StateHasChanged);
+        });
+
+        var testCase = new OptimizationTestCase
+        {
+            SystemPrompt = _initialOptimizationPrompt,
+            Question = _testCase.Question,
+            ExpectedAnswer = _testCase.ExpectedOutput,
+            ExecutionCount = _testCase.ExecutionsPerVariant,
+            Temperature = _testCase.Temperature
+        };
+
+        try
+        {
+            _optimizationResult = await LabService.RunSmartOptimizationAsync(testCase, _smartConfig, progress);
+        }
+        catch (Exception ex)
+        {
+            _logs.Add($"❌ 優化失敗: {ex.Message}");
+        }
+        finally
+        {
+            _isRunning = false;
+            StateHasChanged();
+        }
+    }
+
+    private void OnModelChanged()
+    {
+        LabService.SelectModel(_selectedModel);
+        _result = null; // Clear previous results
+    }
+
+    private void AddVariant()
+    {
+        _variants.Add(new PromptVariant
+        {
+            Name = $"Version {_variants.Count + 1}",
+            SystemPrompt = ""
+        });
+    }
+
+    private void RemoveVariant(PromptVariant variant)
+    {
+        if (_variants.Count > 2)
+        {
+            _variants.Remove(variant);
+        }
+    }
+
+    private void GenerateRepeat(PromptVariant source)
+    {
+        var repeatPrompt = $"{source.SystemPrompt} {source.SystemPrompt}";
+        _variants.Add(new PromptVariant
+        {
+            Name = $"{source.Name} x2",
+            SystemPrompt = repeatPrompt
+        });
+    }
+
+    private async Task RunExperimentAsync()
+    {
+        _isRunning = true;
+        _logs.Clear();
+        _result = null;
+        StateHasChanged();
+
+        var progress = new Progress<string>(log =>
+        {
+            _logs.Add($"[{DateTime.Now:HH:mm:ss}] {log}");
+            InvokeAsync(StateHasChanged);
+        });
+
+        try
+        {
+            _result = await LabService.RunExperimentAsync(_variants, _testCase, progress);
+        }
+        catch (Exception ex)
+        {
+            _logs.Add($"❌ 錯誤: {ex.Message}");
+        }
+        finally
+        {
+            _isRunning = false;
+            StateHasChanged();
+        }
+    }
+
+    private string GetAccuracyClass(double accuracy) => accuracy switch
+    {
+        >= 80 => "accuracy-high",
+        >= 50 => "accuracy-mid",
+        _ => "accuracy-low"
+    };
+
+    // Preset Examples
+    private bool _showPresetMenu;
+    
+    private record ExperimentPreset(string Name, string Description, string Question, string Expected, List<PromptVariant> Variants);
+
+    private List<ExperimentPreset> _presets = new()
+    {
+        // 論文實驗: 問題不提格式，純靠 system prompt 控制
+        new("JSON 格式控制", "問題不提 JSON，純靠 system prompt 強制格式", 
+            "列出 3 個熱門程式語言", "Valid JSON array",
+            new List<PromptVariant>
+            {
+                new() { Name = "x1 (Baseline)", SystemPrompt = "You must respond with a JSON array only. No other text.", IsBaseline = true },
+                new() { Name = "x2", SystemPrompt = "You must respond with a JSON array only. No other text. You must respond with a JSON array only. No other text." },
+                new() { Name = "x3", SystemPrompt = "You must respond with a JSON array only. No other text. You must respond with a JSON array only. No other text. You must respond with a JSON array only. No other text." }
+            }),
+        new("語言強制", "英文問題，強制中文回答",
+            "What are the benefits of exercise?", "使用繁體中文回答",
+            new List<PromptVariant>
+            {
+                new() { Name = "x1 (Baseline)", SystemPrompt = "請用繁體中文回答。", IsBaseline = true },
+                new() { Name = "x2", SystemPrompt = "請用繁體中文回答。 請用繁體中文回答。" },
+                new() { Name = "x3", SystemPrompt = "請用繁體中文回答。 請用繁體中文回答。 請用繁體中文回答。" }
+            }),
+        new("字數限制", "測試字數限制指令的遵守程度",
+            "解釋什麼是人工智慧", "回答在 50 字以內",
+            new List<PromptVariant>
+            {
+                new() { Name = "x1 (Baseline)", SystemPrompt = "請用 50 字以內回答。", IsBaseline = true },
+                new() { Name = "x2", SystemPrompt = "請用 50 字以內回答。 請用 50 字以內回答。" },
+                new() { Name = "x3", SystemPrompt = "請用 50 字以內回答。 請用 50 字以內回答。 請用 50 字以內回答。" }
+            }),
+        new("角色扮演", "測試角色設定的遵守程度",
+            "為什麼天空是藍色的", "用小朋友能懂的方式解釋",
+            new List<PromptVariant>
+            {
+                new() { Name = "x1 (Baseline)", SystemPrompt = "你是幼稚園老師，用 5 歲小朋友能懂的方式解釋。", IsBaseline = true },
+                new() { Name = "x2", SystemPrompt = "你是幼稚園老師，用 5 歲小朋友能懂的方式解釋。 你是幼稚園老師，用 5 歲小朋友能懂的方式解釋。" },
+                new() { Name = "x3", SystemPrompt = "你是幼稚園老師，用 5 歲小朋友能懂的方式解釋。 你是幼稚園老師，用 5 歲小朋友能懂的方式解釋。 你是幼稚園老師，用 5 歲小朋友能懂的方式解釋。" }
+            })
+    };
+
+    private void TogglePresetMenu() => _showPresetMenu = !_showPresetMenu;
+
+    private void LoadPreset(ExperimentPreset preset)
+    {
+        _testCase.Question = preset.Question;
+        _testCase.ExpectedOutput = preset.Expected;
+        _variants = preset.Variants.Select(v => new PromptVariant 
+        { 
+            Name = v.Name, 
+            SystemPrompt = v.SystemPrompt, 
+            IsBaseline = v.IsBaseline 
+        }).ToList();
+        _showPresetMenu = false;
+        _result = null;
+        StateHasChanged();
+    }
+}
+

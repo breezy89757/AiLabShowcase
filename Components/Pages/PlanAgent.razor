@@ -1,0 +1,187 @@
+@page "/plan-agent"
+@using AiLabShowcase.Models
+@inject AiLabShowcase.Services.ReportAgentService AgentService
+@inject AiLabShowcase.Services.MarkdownService Markdown
+@rendermode InteractiveServer
+
+<PageTitle>Plan Agent - AI Lab Showcase</PageTitle>
+
+<div class="page-grid">
+	<section class="card input-card">
+		<div class="card-header">
+			<h1>🧭 Plan-Based Research Agent</h1>
+			<p>輸入主題，Agent 會自動規劃、搜尋並輸出具引用的報告。</p>
+		</div>
+
+		<div class="field">
+			<label>研究主題</label>
+			<input @bind="_topic" placeholder="例如：AI 伺服器供應鏈" />
+		</div>
+
+		<div class="field-grid">
+			<div class="field">
+				<label>受眾</label>
+				<input @bind="_audience" placeholder="投研/管理層" />
+			</div>
+			<div class="field">
+				<label>時間範圍</label>
+				<input @bind="_timeframe" placeholder="近 3-6 個月" />
+			</div>
+		</div>
+
+		<div class="field">
+			<label>本地備註（可選）</label>
+			<textarea @bind="_localNotes" rows="4" placeholder="輸入內部觀察或訪談摘要，將一起納入報告"></textarea>
+		</div>
+
+		<div class="toggle-row">
+			<label class="toggle">
+				<input type="checkbox" @bind="_useAzureCliCredential" />
+				<span>使用 Azure CLI Credential</span>
+			</label>
+		</div>
+
+		<button class="primary" @onclick="RunAgentAsync" disabled="@_isRunning">
+			@(_isRunning ? "分析中..." : "🚀 產生報告")
+		</button>
+
+		@if (!string.IsNullOrWhiteSpace(_error))
+		{
+			<div class="error">@_error</div>
+		}
+	</section>
+
+	<section class="card output-card">
+		<div class="output-header">
+			<h2>執行進度</h2>
+			<span class="badge">Plan → Search → Synthesize</span>
+		</div>
+
+		<div class="log-area">
+			@if (_logs.Count == 0 && !_isRunning)
+			{
+				<div class="empty">尚未執行</div>
+			}
+			else
+			{
+				@foreach (var log in _logs)
+				{
+					<div class="log-item">
+						<span class="log-time">@log.Timestamp.ToString("HH:mm:ss")</span>
+						<span class="log-stage">@log.Stage</span>
+						<span class="log-message">@log.Message</span>
+					</div>
+				}
+			}
+		</div>
+
+		@if (_result != null)
+		{
+			<div class="result-section">
+				<div class="result-block">
+					<h3>研究計畫</h3>
+					<div class="markdown" @key="_result.PlanMarkdown">
+						@((MarkupString)Markdown.ToHtml(_result.PlanMarkdown))
+					</div>
+				</div>
+
+				<div class="result-block">
+					<h3>查詢清單</h3>
+					<ul class="query-list">
+						@foreach (var query in _result.Queries)
+						{
+							<li>@query</li>
+						}
+					</ul>
+				</div>
+
+				<div class="result-block">
+					<h3>產業報告</h3>
+					<div class="markdown report" @key="_result.ReportMarkdown">
+						@((MarkupString)Markdown.ToHtml(_result.ReportMarkdown))
+					</div>
+				</div>
+
+				<div class="result-block">
+					<h3>引用來源</h3>
+					<div class="source-grid">
+						@for (var i = 0; i < _result.Sources.Count; i++)
+						{
+							<div class="source-card">
+								<div class="source-index">@($"[{i + 1}]")</div>
+								<div>
+									<div class="source-title">@_result.Sources[i].Title</div>
+									<div class="source-snippet">@_result.Sources[i].Snippet</div>
+									<a href="@_result.Sources[i].Url" target="_blank" rel="noopener">@_result.Sources[i].Url</a>
+								</div>
+							</div>
+						}
+					</div>
+				</div>
+
+				@if (_result.LocalKnowledge.Count > 0)
+				{
+					<div class="result-block">
+						<h3>本地知識摘要</h3>
+						<ul class="knowledge-list">
+							@foreach (var doc in _result.LocalKnowledge)
+							{
+								<li>
+									<strong>@doc.Title</strong>
+									<div>@doc.Content</div>
+								</li>
+							}
+						</ul>
+					</div>
+				}
+			</div>
+		}
+	</section>
+</div>
+
+@code {
+	private string _topic = "";
+	private string _audience = "投研/管理層";
+	private string _timeframe = "近 3-6 個月";
+	private string _localNotes = "";
+	private bool _useAzureCliCredential = false;
+	private bool _isRunning = false;
+	private string? _error;
+	private readonly List<AgentLog> _logs = new();
+	private ReportResult? _result;
+
+	private async Task RunAgentAsync()
+	{
+		if (string.IsNullOrWhiteSpace(_topic) || _isRunning)
+		{
+			return;
+		}
+
+		_isRunning = true;
+		_error = null;
+		_logs.Clear();
+		_result = null;
+		StateHasChanged();
+
+		try
+		{
+			var request = new AgentRequest(_topic, _audience, _timeframe, _localNotes, _useAzureCliCredential);
+			var progress = new Progress<AgentLog>(log =>
+			{
+				_logs.Add(log);
+				InvokeAsync(StateHasChanged);
+			});
+
+			_result = await AgentService.RunAsync(request, progress);
+		}
+		catch (Exception ex)
+		{
+			_error = $"發生錯誤：{ex.Message}";
+		}
+		finally
+		{
+			_isRunning = false;
+			StateHasChanged();
+		}
+	}
+}

@@ -1,0 +1,299 @@
+@page "/research"
+@using AiLabShowcase.Models
+@using AiLabShowcase.Services
+@inject LlmChatService ChatService
+@inject WebSearchService SearchService
+@inject WebContentService ContentService
+@inject ReportAgentService AgentService
+@inject MarkdownService Markdown
+@rendermode InteractiveServer
+
+<PageTitle>Research - AI Lab Showcase</PageTitle>
+
+<style>
+    /* Inline styles for dynamically generated markdown - Blazor scoped CSS cannot style this */
+    .markdown h1 { font-size: 1.3rem; color: #fff; margin: 1rem 0 0.6rem; font-weight: 700; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 0.4rem; }
+    .markdown h2 { font-size: 1.15rem; color: #fff; margin: 0.9rem 0 0.5rem; font-weight: 600; }
+    .markdown h3 { font-size: 1.05rem; color: #fff; margin: 0.7rem 0 0.4rem; font-weight: 600; }
+    .markdown p { margin: 0.5rem 0; line-height: 1.7; }
+    .markdown ul, .markdown ol { margin: 0.5rem 0 0.5rem 1.5rem; padding: 0; }
+    .markdown li { margin: 0.3rem 0; line-height: 1.6; }
+    .markdown strong, .markdown b { color: #fff; font-weight: 600; }
+    .markdown hr { border: none; border-top: 1px solid rgba(255,255,255,0.1); margin: 1rem 0; }
+    .markdown a { color: #93c5fd; }
+    .markdown code { background: rgba(59, 130, 246, 0.15); padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.9em; }
+    .markdown pre { background: rgba(10, 14, 26, 0.8); padding: 1rem; border-radius: 8px; overflow-x: auto; }
+</style>
+
+<div class="research-page">
+    <header class="page-header">
+        <h1>🔬 研究中心</h1>
+        <p class="subtitle">輸入主題，AI 自動搜尋、分析並生成報告</p>
+    </header>
+
+    <div class="mode-tabs">
+        <button class="tab @(IsQuickMode ? "active" : "")" @onclick="SetQuickMode">
+            ⚡ 快速研究
+        </button>
+        <button class="tab @(IsDeepMode ? "active" : "")" @onclick="SetDeepMode">
+            🧭 深度報告
+        </button>
+    </div>
+
+    <div class="research-panel">
+        <div class="input-section">
+            <div class="field">
+                <label>研究主題</label>
+                <input @bind="_topic" @bind:event="oninput" 
+                       placeholder="例如：AI 伺服器供應鏈" 
+                       disabled="@_isRunning" />
+            </div>
+
+            @if (IsDeepMode)
+            {
+                <div class="field-row">
+                    <div class="field">
+                        <label>受眾</label>
+                        <input @bind="_audience" placeholder="投研/管理層" disabled="@_isRunning" />
+                    </div>
+                    <div class="field">
+                        <label>時間範圍</label>
+                        <input @bind="_timeframe" placeholder="近 3-6 個月" disabled="@_isRunning" />
+                    </div>
+                </div>
+
+                <div class="field">
+                    <label>本地備註（可選）</label>
+                    <textarea @bind="_localNotes" rows="3" placeholder="輸入內部觀察或訪談摘要" disabled="@_isRunning"></textarea>
+                </div>
+            }
+
+            <button class="btn-run" @onclick="RunResearchAsync" disabled="@(_isRunning || string.IsNullOrWhiteSpace(_topic))">
+                @if (_isRunning)
+                {
+                    <span>分析中...</span>
+                }
+                else
+                {
+                    <span>🚀 開始研究</span>
+                }
+            </button>
+        </div>
+
+        <div class="output-section">
+            <div class="output-header">
+                <span class="output-title">📄 研究結果</span>
+                @if (IsDeepMode)
+                {
+                    <span class="badge">Plan → Search → Synthesize</span>
+                }
+            </div>
+
+            <div class="output-content">
+                @if (_logs.Count == 0 && _streamingOutput.Count == 0 && !_isRunning)
+                {
+                    <div class="empty-state">
+                        <span class="empty-icon">📝</span>
+                        <p>輸入主題開始研究</p>
+                    </div>
+                }
+                else if (IsQuickMode)
+                {
+                    <div class="streaming-log markdown">
+                        @foreach (var line in _streamingOutput)
+                        {
+                            <div class="log-line">@((MarkupString)line)</div>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <div class="log-area">
+                        @foreach (var log in _logs)
+                        {
+                            <div class="log-item">
+                                <span class="log-time">@log.Timestamp.ToString("HH:mm:ss")</span>
+                                <span class="log-stage">@log.Stage</span>
+                                <span class="log-message">@log.Message</span>
+                            </div>
+                        }
+                    </div>
+
+                    @if (_deepResult != null)
+                    {
+                        <div class="result-section">
+                            <div class="result-block">
+                                <h3>產業報告</h3>
+                                <div class="markdown report">
+                                    @((MarkupString)Markdown.ToHtml(_deepResult.ReportMarkdown))
+                                </div>
+                            </div>
+
+                            <div class="result-block">
+                                <h3>引用來源 (@_deepResult.Sources.Count)</h3>
+                                <div class="source-list">
+                                    @for (var i = 0; i < _deepResult.Sources.Count; i++)
+                                    {
+                                        <a href="@_deepResult.Sources[i].Url" target="_blank" class="source-item">
+                                            [@(i + 1)] @_deepResult.Sources[i].Title
+                                        </a>
+                                    }
+                                </div>
+                            </div>
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(_error))
+    {
+        <div class="error-alert">@_error</div>
+    }
+</div>
+
+@code {
+    private string _mode = "quick";
+    private string _topic = "";
+    private string _audience = "投研/管理層";
+    private string _timeframe = "近 3-6 個月";
+    private string _localNotes = "";
+    private bool _isRunning = false;
+    private string? _error;
+    
+    private List<string> _streamingOutput = new();
+    private List<AgentLog> _logs = new();
+    private ReportResult? _deepResult;
+
+    private bool IsQuickMode => _mode == "quick";
+    private bool IsDeepMode => _mode == "deep";
+
+    private void SetQuickMode() => SetMode("quick");
+    private void SetDeepMode() => SetMode("deep");
+
+    private void SetMode(string mode)
+    {
+        _mode = mode;
+        _streamingOutput.Clear();
+        _logs.Clear();
+        _deepResult = null;
+        _error = null;
+    }
+
+    private async Task RunResearchAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_topic) || _isRunning) return;
+
+        _isRunning = true;
+        _error = null;
+        _streamingOutput.Clear();
+        _logs.Clear();
+        _deepResult = null;
+        StateHasChanged();
+
+        try
+        {
+            if (IsQuickMode)
+            {
+                await RunQuickResearchAsync();
+            }
+            else
+            {
+                await RunDeepResearchAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = $"發生錯誤: {ex.Message}";
+        }
+        finally
+        {
+            _isRunning = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task RunQuickResearchAsync()
+    {
+        _streamingOutput.Add("🤔 <b>正在分析研究主題...</b>");
+        StateHasChanged();
+
+        var queryPrompt = $"User Request: '{_topic}'\n\nCreate 3 search queries. Return ONLY 3 queries, one per line.";
+        var queryResponse = await ChatService.SendSingleMessageAsync(queryPrompt, "You are a research planner.");
+        var queries = queryResponse.Split(new[] { '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries).Take(3).ToArray();
+
+        _streamingOutput.Add($"🌐 <b>執行 {queries.Length} 組搜尋...</b>");
+        foreach (var q in queries) _streamingOutput.Add($"  🔎 <code>{q.Trim()}</code>");
+        StateHasChanged();
+
+        var allResults = new List<SearchResult>();
+        foreach (var query in queries)
+        {
+            var results = await SearchService.SearchAsync(query, 4);
+            allResults.AddRange(results);
+        }
+
+        var distinctResults = allResults.DistinctBy(r => r.Url).Take(7).ToList();
+        _streamingOutput.Add($"📄 <b>找到 {distinctResults.Count} 個來源，正在並行爬取完整內容...</b>");
+        StateHasChanged();
+
+        // Parallel fetch with Task.WhenAll
+        var fetchTasks = distinctResults.Select(async result =>
+        {
+            try
+            {
+                var content = await ContentService.FetchAsync(result.Url, summarize: true);
+                return new { result.Title, result.Url, Content = content.Summary ?? content.Content };
+            }
+            catch
+            {
+                return new { result.Title, result.Url, Content = result.Snippet };
+            }
+        }).ToList();
+
+        var fetchedContents = await Task.WhenAll(fetchTasks);
+        
+        _streamingOutput.Add($"✅ <b>已爬取 {fetchedContents.Length} 個網頁，正在合成報告...</b>");
+        StateHasChanged();
+
+        var contextBuilder = new System.Text.StringBuilder("Research Sources (Full Content):\n\n");
+        foreach (var item in fetchedContents)
+        {
+            contextBuilder.AppendLine($"## Source: {item.Title}");
+            contextBuilder.AppendLine($"URL: {item.Url}");
+            contextBuilder.AppendLine($"Content: {item.Content}");
+            contextBuilder.AppendLine();
+        }
+
+        var synthesisPrompt = $@"
+Synthesize the following research sources into a comprehensive brief on: '{_topic}'.
+OUTPUT IN TRADITIONAL CHINESE. Use Markdown formatting.
+
+# Brief: {_topic}
+## 🔑 Key Findings (3-5 detailed points with supporting data)
+## 📊 Data & Statistics (if available)
+## 🧭 Implications & Outlook
+## 📚 Sources
+
+Research Sources:
+{contextBuilder}";
+
+        var report = await ChatService.SendSingleMessageAsync(synthesisPrompt, "You are a senior research analyst. Provide detailed, data-driven insights.");
+        _streamingOutput.Add("");
+        _streamingOutput.Add("<hr style='border-color: rgba(255,255,255,0.1); margin: 1rem 0;' />");
+        _streamingOutput.Add(Markdown.ToHtml(report));
+    }
+
+    private async Task RunDeepResearchAsync()
+    {
+        var request = new AgentRequest(_topic, _audience, _timeframe, _localNotes, false);
+        var progress = new Progress<AgentLog>(log =>
+        {
+            _logs.Add(log);
+            InvokeAsync(StateHasChanged);
+        });
+
+        _deepResult = await AgentService.RunAsync(request, progress);
+    }
+}

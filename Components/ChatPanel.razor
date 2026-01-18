@@ -1,0 +1,215 @@
+@* 
+    ChatPanel.razor
+    A reusable chat UI component with conversation history.
+    
+    Usage:
+    <ChatPanel SystemPrompt="你是一個有用的助手" />
+*@
+
+@using AiLabShowcase.Services
+@inject LlmChatService ChatService
+
+<div class="chat-panel">
+    @* System Prompt Editor (collapsible) *@
+    <div class="chat-config">
+        <button class="config-toggle" @onclick="ToggleConfig">
+            @(showConfig ? "▼" : "▶") System Prompt
+        </button>
+        @if (showConfig)
+        {
+            <div class="config-content">
+                <textarea rows="4" 
+                          @bind="currentSystemPrompt" 
+                          @bind:event="oninput"
+                          placeholder="輸入 System Prompt..."></textarea>
+                <button @onclick="ApplySystemPrompt" style="margin-top: 0.5rem;">
+                    套用
+                </button>
+            </div>
+        }
+    </div>
+
+    @* Chat Messages *@
+    <div class="chat-messages">
+        @if (ChatService.History.Count == 0)
+        {
+            <div class="chat-empty">
+                <span class="chat-empty-icon">💬</span>
+                <p>開始對話吧！</p>
+            </div>
+        }
+        else
+        {
+            @foreach (var message in ChatService.History)
+            {
+                <div class="chat-message @(message.Role == "user" ? "user" : "assistant")">
+                    <div class="message-avatar">
+                        @(message.Role == "user" ? "👤" : "🤖")
+                    </div>
+                    <div class="message-content">
+                        <div class="message-role">@(message.Role == "user" ? "You" : "Assistant")</div>
+                        <div class="message-text">@message.Content</div>
+                        <div class="message-time">@message.Timestamp.ToString("HH:mm")</div>
+                    </div>
+                </div>
+            }
+        }
+        
+        @if (isLoading)
+        {
+            <div class="chat-message assistant">
+                <div class="message-avatar">🤖</div>
+                <div class="message-content">
+                    <div class="message-role">Assistant</div>
+                    <div class="message-loading">
+                        <span class="loading-dot"></span>
+                        <span class="loading-dot"></span>
+                        <span class="loading-dot"></span>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+
+    @* Input Area *@
+    <div class="chat-input-area">
+        <textarea class="chat-input" 
+                  @bind="userInput" 
+                  @bind:event="oninput"
+                  @onkeydown="HandleKeyDown"
+                  placeholder="輸入訊息... (Shift+Enter 換行, Enter 送出)"
+                  disabled="@isLoading"
+                  rows="2"></textarea>
+        <div class="chat-actions">
+            <button class="btn-clear" @onclick="ClearChat" disabled="@isLoading" title="清除對話">
+                🗑️
+            </button>
+            <button class="btn-send" @onclick="SendMessage" disabled="@(isLoading || string.IsNullOrWhiteSpace(userInput))">
+                @if (isLoading)
+                {
+                    <span>處理中...</span>
+                }
+                else
+                {
+                    <span>送出</span>
+                }
+            </button>
+        </div>
+    </div>
+    
+    @* Token Stats Footer *@
+    <div class="chat-stats">
+        <span title="Total Cost">💰 $@ChatService.TotalCost.ToString("0.0000")</span>
+        <span class="stats-divider">|</span>
+        <span title="Input Tokens">⬇️ @ChatService.TotalInputTokens</span>
+        <span class="stats-divider">|</span>
+        <span title="Output Tokens">⬆️ @ChatService.TotalOutputTokens</span>
+        <span class="stats-divider">|</span>
+        <span title="Last Model">🤖 @(ChatService.LastUsedModel ?? "Ready")</span>
+        <span class="stats-divider">|</span>
+        <span title="Average Latency">⏳ @ChatService.AverageLatency.TotalSeconds.ToString("0.0")s</span>
+    </div>
+
+    @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <div class="alert-error">
+            <span>@errorMessage</span>
+            <button @onclick="() => errorMessage = null">✕</button>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public string SystemPrompt { get; set; } = "You are a helpful assistant.";
+
+    [Parameter]
+    public EventCallback<string> OnMessageSent { get; set; }
+
+    [Parameter] public string? ExternalSystemPrompt { get; set; }
+    
+    private string systemPrompt = "You are a helpful assistant.";
+    private string currentSystemPrompt = "You are a helpful assistant.";
+    private bool showConfig = false;
+    private List<ConversationMessage> messages = new();
+    private string userInput = "";
+    private bool isLoading = false;
+    private string? errorMessage;
+    
+    protected override void OnInitialized()
+    {
+        messages = ChatService.History.ToList();
+        
+        if (string.IsNullOrEmpty(ExternalSystemPrompt))
+        {
+            systemPrompt = SystemPrompt;
+        }
+        else 
+        {
+            systemPrompt = ExternalSystemPrompt;
+        }
+        
+        currentSystemPrompt = systemPrompt;
+        ChatService.SetSystemPrompt(systemPrompt);
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (!string.IsNullOrEmpty(ExternalSystemPrompt) && ExternalSystemPrompt != systemPrompt)
+        {
+            systemPrompt = ExternalSystemPrompt;
+            currentSystemPrompt = systemPrompt;
+            ChatService.SetSystemPrompt(systemPrompt);
+        }
+    }
+
+    private void ToggleConfig() => showConfig = !showConfig;
+
+    private void ApplySystemPrompt()
+    {
+        systemPrompt = currentSystemPrompt;
+        ChatService.SetSystemPrompt(systemPrompt);
+        showConfig = false;
+    }
+
+    private async Task HandleKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !e.ShiftKey && !isLoading && !string.IsNullOrWhiteSpace(userInput))
+        {
+            await SendMessage();
+        }
+    }
+
+    private async Task SendMessage()
+    {
+        if (string.IsNullOrWhiteSpace(userInput) || isLoading)
+            return;
+
+        var message = userInput.Trim();
+        userInput = string.Empty;
+        isLoading = true;
+        errorMessage = null;
+        StateHasChanged();
+
+        try
+        {
+            await ChatService.SendMessageAsync(message);
+            await OnMessageSent.InvokeAsync(message);
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"錯誤: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private void ClearChat()
+    {
+        ChatService.ClearHistory();
+        errorMessage = null;
+    }
+}
